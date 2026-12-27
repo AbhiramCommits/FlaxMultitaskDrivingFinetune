@@ -20,12 +20,16 @@ def generate_scene(rng: np.random.Generator, city: str, steps: int = 200) -> pd.
     gap, lead_speed, lead_accel = rng.uniform(8, 50), p["speed"], 0.0
     turn_at = rng.integers(steps) if rng.random() < 0.5 else -1
     side = rng.choice([-1, 1])
+    # Emergency stops, often enough that every split has some hard brakes.
+    stop_at = rng.integers(40, steps - 40) if rng.random() < 0.4 else -100
     rows = []
     for t in range(steps):
         lead_accel = 0.95 * lead_accel + rng.normal(0, 0.25)
         lead_speed = float(np.clip(lead_speed + lead_accel / HZ, 0, 16))
         wanted = 0.4 * (p["speed"] - speed) + 0.6 * (lead_speed - speed) * (gap < 25)
         wanted -= 40 / max(gap, 2) ** 2 * speed / 3
+        if stop_at <= t < stop_at + 12:
+            wanted = -5.0
         accel += (np.clip(wanted, -6, 2) - accel) * 0.3 + rng.normal(0, 0.05)
         speed = max(0.0, speed + accel / HZ)
         gap = float(np.clip(gap + (lead_speed - speed) / HZ, 2, 80))
