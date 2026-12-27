@@ -1,53 +1,41 @@
-"""DuckDB SQL dataset assembly and splitting.
-"""
+"""Cut rows into windows and split them by log, in DuckDB."""
 
 import argparse
-import os
+import json
+from pathlib import Path
+
 import duckdb
 
+QUERIES = Path(__file__).resolve().parents[3] / "queries"
 
-def build_dataset(raw_parquet: str = "data/raw.parquet", out_dir: str = "data"):
-    con = duckdb.connect(database=":memory:")
-    
-    # Register raw table
-    con.execute(f"CREATE TABLE raw AS SELECT * FROM read_parquet('{raw_parquet}')")
 
-    # Run SQL queries
-    with open("queries/assemble_windows.sql", "r") as f:
-        assemble_sql = f.read()
-    con.execute(assemble_sql)
-
-    with open("queries/split_by_log.sql", "r") as f:
-        split_sql = f.read()
-    con.execute(split_sql)
-
-    os.makedirs(out_dir, exist_ok=True)
-    
-    # Export splits
-    for split_name in ["train", "val", "test"]:
-        df_split = con.execute(f"SELECT * FROM windows_split WHERE split = '{split_name}'").fetchdf()
-        # Filter windows that have exactly length 32
-        # Let's inspect sequence lengths
-        out_path = os.path.join(out_dir, f"windows_{split_name}.parquet")
-        df_split.to_parquet(out_path)
-        print(f"Saved {len(df_split)} windows to {out_path}")
-
-    # Print class stats
-    with open("queries/class_stats.sql", "r") as f:
-        stats_sql = f.read()
-    stats_df = con.execute(stats_sql).fetchdf()
-    print("\n=== Class Stats ===")
-    print(stats_df.to_string())
-
-    con.close()
+def build(raw: str, out: str) -> dict:
+    """Write one Parquet file of windows and return what is in each split."""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE raw AS SELECT * FROM read_parquet(?)", [raw])
+    for name in ("assemble_windows", "split_by_log"):
+        con.execute((QUERIES / f"{name}.sql").read_text())
+    con.execute(f"COPY (SELECT * FROM windows_split ORDER BY scene_id, end_t) TO '{out}' (FORMAT parquet)")
+    counts = con.execute(
+        """
+        SELECT city, split, count(DISTINCT log_id) AS logs, count(DISTINCT scene_id) AS scenes,
+               count(*) AS windows, round(avg(hard_brake), 4) AS hard_brake,
+               round(avg((min_gap < 1)::INT), 3) AS has_lead,
+               round(avg((event = 0)::INT), 3) AS steady, round(avg((event = 1)::INT), 3) AS turns,
+               round(avg((event = 2)::INT), 3) AS slows, round(avg((event = 3)::INT), 3) AS speeds_up
+        FROM windows_split GROUP BY city, split ORDER BY city, split
+        """
+    ).fetchdf()
+    print(counts.to_string())
+    return counts.to_dict("records")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--raw", type=str, default="data/raw.parquet")
-    parser.add_argument("--out", type=str, default="data")
-    parser.add_argument("--build", action="store_true")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--raw", default="data/raw.parquet")
+    parser.add_argument("--out", default="data/windows.parquet")
+    parser.add_argument("--counts", default="results/data.json")
     args = parser.parse_args()
-
-    if args.build:
-        build_dataset(args.raw, args.out)
+    found = build(args.raw, args.out)
+    Path(args.counts).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.counts).write_text(json.dumps(found, indent=1) + "\n")

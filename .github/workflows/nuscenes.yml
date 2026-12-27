@@ -1,0 +1,41 @@
+name: nuscenes
+
+# Builds the windows from the real nuScenes label tables and runs every
+# experiment on them. Started by hand.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feat/real-nuscenes"]
+    paths: ["src/**", "queries/**", "configs/**", ".github/workflows/nuscenes.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q -e .
+      - name: Download the label tables (no sensor data)
+        run: |
+          mkdir nuscenes
+          curl -sSf --retry 5 -o meta.tgz https://motional-nuscenes.s3.amazonaws.com/public/v1.0/v1.0-trainval_meta.tgz
+          tar -xzf meta.tgz -C nuscenes --wildcards 'v1.0-trainval/*.json'
+          rm meta.tgz
+          ls -la nuscenes/v1.0-trainval
+      - run: /usr/bin/time -v python -m fmdf.loaders.nuscenes --root nuscenes
+      - run: python -m fmdf.data.sql
+      - run: python -u -m fmdf.experiments.run
+      - run: |
+          lscpu | grep -E '^(Model name|CPU\(s\):)' > results/machine.txt
+          pip freeze | grep -iE '^(jax|jaxlib|flax|optax|numpy|scikit-learn)==' >> results/machine.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results
+          path: results

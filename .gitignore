@@ -4,5 +4,7 @@ __pycache__/
 data/*.parquet
 data/*.db
 artifacts/
+*.egg-info/
+nuscenes/
 *.db
 .DS_Store
