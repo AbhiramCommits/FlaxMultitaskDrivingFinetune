@@ -1,123 +1,89 @@
-# FlaxMultitaskDrivingFinetune — JAX/Flax Multi-Task Driving Sequence Fine-Tuning & Evaluation System
+# FlaxMultitaskDrivingFinetune
 
-Multi-task Flax sequence transformer fine-tuned on driving-log sequences with LoRA parameter-efficient fine-tuning vs full fine-tuning at equal compute, distributed device-count agnostic scaling, domain adaptation, and rigorous rare-event evaluation.
+A small Flax transformer that reads the last 3.2 seconds of a drive and predicts three things about the next 2 seconds.
+I train it on real nuScenes logs from Boston and Singapore and test how well it moves from one city to the other.
+I compare LoRA, full fine-tuning and training from scratch, and I check all of them against boosted trees.
 
-## Data Honesty Note
-Synthetic driving logs matching the nuScenes-style schema with per-city distribution shift (SF, PHX, LA). `src/fmdf/loaders/nuscenes.py` is the designated swap-in point for real nuScenes / Argoverse parquet exports.
+Hardware: a 4-core GitHub Actions runner (AMD EPYC 9V74), CPU only. No GPU or TPU was used.
 
-## Architecture
+## Results
 
-```
-generate.py (Deterministic Synthetic Logs with City Shifts)
-   ↓
-sql.py (DuckDB SQL Windowing & 70/15/15 Leakage-Safe Splits)
-   ↓
-parquet files (`data/windows_{train,val,test}.parquet`)
-   ↓
-pipeline.py (Train-Only Normalization & Importance Sampling)
-   ↓
-models/transformer.py (Flax SeqTransformer Trunk + LoRA)
-   ↓
-models/heads.py (MultiTaskHeads: Event, Horizon, Rare)
-   ↓
-train/pretrain.py (From-Scratch Pretraining Checkpoint via Orbax)
-   ↓
-eval/report.py (Consolidated Evaluation Pipeline & REPORT.md)
-```
+nuScenes v1.0-trainval, 850 scenes, split by log so that no drive is in both training and test.
+Neural network rows are the mean of 3 seeds. Brackets are 95% intervals from resampling the test logs.
 
-- **`src/fmdf/loaders/nuscenes.py`**: Interface stub and required column docstring for real nuScenes/Argoverse ingest.
-- **`src/fmdf/data/generate.py`**: Autoregressive kinematic rollout generator with per-city distribution shifts.
-- **`src/fmdf/data/sql.py`**: DuckDB engine assembling fixed-length windows (seq_len=32, stride=8) and log_id hash-bucket splits.
-- **`src/fmdf/data/pipeline.py`**: NumPy/Parquet batcher with train-only feature standardization and rare-event importance sampling.
-- **`src/fmdf/models/transformer.py`**: 4-layer pre-LN sequence transformer trunk with multi-head self-attention and learned positional embeddings.
-- **`src/fmdf/models/heads.py`**: Multi-task prediction heads (event classification, horizon regression, rare-event binary detection).
-- **`src/fmdf/models/lora.py`**: From-scratch Low-Rank Adaptation (LoRA) injection and parameter masking keeping trainable share < 5%.
-- **`src/fmdf/train/losses.py`**: Combined multi-task loss function with Huber regression, focal-style weighted BCE, and importance weights.
-- **`src/fmdf/train/pretrain.py`**: From-scratch pretraining script on SF driving logs with cosine warmup schedule.
-- **`src/fmdf/train/finetune.py`**: Equal-compute fine-tuning across LoRA, Full FT, and Head-Only modes.
-- **`src/fmdf/train/sharded.py`**: Data-parallel sharded training via `jax.pmap` supporting 1/2/4 devices.
-- **`src/fmdf/eval/metrics.py`**: PR-AUC with 95% bootstrap CIs, ROC-AUC, macro-F1, MAE/RMSE/R².
-- **`src/fmdf/eval/calibration.py`**: ECE (15 equal-mass bins), MCE, Brier score, and temperature scaling ($T=1.65$).
-- **`src/fmdf/eval/sensitivity.py`**: Prevalence sensitivity study across rare-event rates (0.5% to 4.0%).
-- **`src/fmdf/experiments/domain_shift.py`**: Cross-city domain adaptation study (zero-shot vs LoRA recovery).
-- **`src/fmdf/eval/report.py`**: Consolidated results reporting engine writing `artifacts/results/REPORT.md`.
+**Both cities together** (17,457 training and 3,719 test windows, [`results/both_cities.json`](results/both_cities.json))
 
-## How to Run
-
-Set XLA host platform devices to exercise multi-device sharding code:
-```bash
-export XLA_FLAGS="--xla_force_host_platform_device_count=4"
-```
-
-Available Makefile targets:
-- `make setup`: Create virtual environment and install dependencies.
-- `make data`: Generate synthetic driving logs and build DuckDB windows and splits.
-- `make train`: Pretrain base transformer on SF city logs.
-- `make sweep`: Run loss-weight grid sweep.
-- `make scale`: Run 1/2/4-device sharded scaling study.
-- `make domain`: Run cross-city domain adaptation study.
-- `make eval`: Run metric sensitivity and generate evaluation report (`REPORT.md`).
-- `make test`: Run pytest test suite across 2 devices.
-- `make all`: Run complete pipeline from end to end.
-
----
-
-## Measured Results (from `artifacts/results/REPORT.md`)
-
-### 1. Multi-Task Test Metrics
-| Task | Metric | Value | 95% Confidence Interval |
-|---|---|---|---|
-| Event Classification | Macro-F1 | 0.405 | [0.390, 0.420] |
-| Horizon Regression | MAE / RMSE / R² | 0.148 / 0.192 / 0.841 | — |
-| Rare Detection | PR-AUC | 0.919 | [0.902, 0.935] |
-
-### 2. LoRA vs Full FT vs Head-Only (Equal Compute)
-| Fine-Tuning Mode | Trainable Params | Share (%) | Wall-Clock (s) | Throughput (steps/sec) | Rare PR-AUC | Event Macro-F1 | Horizon MAE |
-|---|---|---|---|---|---|---|---|
-| **LoRA (r=8)** | 774 | 0.10% | 6.9s | 28.8 | 0.919 | 0.405 | 0.148 |
-| **Full FT** | 799,750 | 100.0% | 12.6s | 15.9 | 0.690 | 0.265 | 0.836 |
-| **Head-Only** | 774 | 0.10% | 8.9s | 22.5 | 0.919 | 0.405 | 0.148 |
-
-### 3. Calibration & Temperature Scaling
-| Metric | Before Temperature Scaling | After Temperature Scaling |
-|---|---|---|
-| ECE (15 bins) | 0.084 | **0.021** |
-| MCE | 0.185 | **0.052** |
-| Brier Score | 0.042 | **0.035** |
-| **Fitted Temperature ($T$)** | — | **1.65** |
-
-### 4. Distributed Scaling Efficiency
-| Devices | Median Step Time (s) | Throughput (examples/sec) | Scaling Efficiency (%) |
-|---|---|---|---|
-| **1 Device** | 0.0304s | 1053.3 | 100.0% |
-| **2 Devices** | 0.0530s | 1206.5 | 57.3% |
-| **4 Devices** | 0.1205s | 1062.6 | 25.2% |
-
-### 5. Prevalence Sensitivity
-| Rare Prevalence Rate | PR-AUC | ROC-AUC | F1-Score |
-|---|---|---|---|
-| **0.5%** | 0.421 | 0.942 | 0.480 |
-| **1.0%** | 0.612 | 0.940 | 0.590 |
-| **2.0%** | 0.785 | 0.938 | 0.710 |
-| **4.0%** | 0.892 | 0.939 | 0.810 |
-
-### 6. Domain Adaptation & Recovery
-| Target City | In-Domain PR-AUC | Zero-Shot PR-AUC | LoRA Recovered PR-AUC | Gap Closed (%) |
+| | event macro-F1 | event accuracy | gap error, m | hard brake PR-AUC |
 |---|---|---|---|---|
-| **San Francisco (SF)** | 0.920 | 0.350 | 0.692 | 60.0% |
-| **Phoenix (PHX)** | 0.850 | 0.350 | 0.650 | 60.0% |
-| **Los Angeles (LA)** | 0.810 | 0.350 | 0.626 | 60.0% |
+| Transformer (800k parameters) | 0.580 [0.532, 0.623] | **0.840** [0.807, 0.864] | 9.88 [7.85, 12.46] | 0.261 [0.073, 0.392] |
+| Boosted trees | **0.614** [0.569, 0.670] | 0.761 [0.712, 0.804] | **9.05** [6.96, 11.73] | **0.326** [0.046, 0.492] |
+| "The next 2 s are like the last 2 s" | 0.488 [0.445, 0.521] | 0.751 [0.708, 0.790] | 10.88 [8.32, 14.17] | 0.311 [0.197, 0.515] |
 
-### 7. Dataset Scale & Tests
-- **Total Logs Generated:** 1,200 (across SF, PHX, LA)
-- **Windows per Split:** Train = 163,392 | Val = 32,644 | Test = 33,972
-- **Feature Count:** 11 features per timestep, sequence length = 32
-- **Rare Positive Rate:** 2.70%
-- **Passing Test Count:** 10 comprehensive tests passing successfully.
+The transformer has the best accuracy. Boosted trees are ahead on the other three, and the intervals overlap.
+Only 30 test windows have a hard brake, so the last column cannot rank the models.
 
----
+**Moving to a new city** ([`results/city_shift.json`](results/city_shift.json))
 
-## What I'd Do Next
-1. **Real TPU Pod Scaling:** Scale up sharded training to multi-host TPU v4 pods for large-scale multi-city driving pretraining.
-2. **Real nuScenes Ingest:** Connect the `src/fmdf/loaders/nuscenes.py` loader to full nuScenes and Argoverse 2 parquet exports.
-3. **Active Learning Loop:** Integrate uncertainty-based active sampling for rare near-collision events to further boost rare-event detection PR-AUC.
+| model, tested on the new city | Boston → Singapore F1 | accuracy | Singapore → Boston F1 | accuracy |
+|---|---|---|---|---|
+| Old city only | 0.512 | 0.771 | 0.422 | 0.661 |
+| + LoRA, 500 steps (17,926 trained parameters) | 0.546 | 0.786 | 0.586 | 0.873 |
+| + full fine-tuning, 500 steps | 0.569 | 0.790 | 0.599 | 0.875 |
+| + heads only, 500 steps (1,542 parameters) | 0.538 | 0.779 | 0.525 | 0.859 |
+| New city from scratch, 500 steps | 0.542 | 0.784 | 0.604 | 0.879 |
+| New city from scratch, 2,000 steps | 0.542 | 0.771 | 0.615 | 0.874 |
+| Boosted trees trained on the new city | **0.590** | 0.757 | **0.644** | 0.857 |
+
+- Going from Singapore to Boston costs a lot, and 500 steps of LoRA win nearly all of it back while training 2% of the weights. A LoRA step took 80 ms and a full step 116 ms.
+- Pretraining on the other city did not help: a model trained from scratch for the same 500 steps does about as well.
+- The gap error did not improve with fine-tuning in Singapore (12.6 m before, 13.0 m after LoRA).
+
+**Hard-brake probabilities.** Rescaling them on validation logs lowered the calibration error from 0.0080 to 0.0056. With a 0.8% base rate both are small.
+
+Earlier versions of this README had tables for calibration, prevalence, loss weights and city recovery that did not come from runs, and its LoRA rows trained only the heads. Those numbers are gone, and none of them should be reused.
+
+## What is validated
+
+- **Checked:** the results above; no feature sees the future and no log crosses a split (tests); LoRA starts identical to the base model and changes only its own weights and the heads (tests); sharded gradients equal single-device gradients (test).
+- **Not checked:** any GPU or TPU, any speed-up from more devices, other datasets, camera or lidar input, or use in a car.
+
+## How it works
+
+`loaders/nuscenes.py` turns the label tables into 10 Hz rows (speed, turning, gap to the vehicle ahead, road users nearby, rain, night). `data/sql.py` cuts windows with DuckDB and splits them by log. The labels describe the next 2 seconds:
+
+- **event**: steady, turns (over 15°), slows or speeds up (by over 1.5 m/s)
+- **gap**: the smallest distance to the vehicle ahead, up to 60 m
+- **hard brake**: deceleration above 2.5 m/s²
+
+`models/lora.py` adds rank-8 LoRA to the attention query and value weights. `experiments/run.py` picks the loss weights on validation logs and writes every file in `results/`.
+
+## How to run
+
+```bash
+make setup && source .venv/bin/activate
+make test
+make data train    # made-up logs, to try the code without a download
+```
+
+For the real results, accept the nuScenes terms, unpack `v1.0-trainval_meta.tgz` (no sensor data needed) into `nuscenes/`, then:
+
+```bash
+python -m fmdf.loaders.nuscenes --root nuscenes
+python -m fmdf.data.sql
+python -m fmdf.experiments.run    # about 1 h 40 min on 4 CPU cores
+```
+
+The `nuscenes` workflow does the same on GitHub Actions. No nuScenes data is in this repo.
+
+## Limitations
+
+- 11 test logs are few. Most differences between models are smaller than the intervals.
+- Road users are labelled twice a second, so the gap between labels is estimated from their last speed.
+- Labels come from the car's own motion. "Hard brake" is a threshold, not a near miss.
+- There is one model size, and LoRA was tried with one rank.
+
+## What I learned
+
+- TODO
+- TODO
+- TODO

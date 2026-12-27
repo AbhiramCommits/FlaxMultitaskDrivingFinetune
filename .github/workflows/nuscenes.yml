@@ -4,9 +4,6 @@ name: nuscenes
 # experiment on them. Started by hand.
 on:
   workflow_dispatch:
-  push:
-    branches: ["feat/real-nuscenes"]
-    paths: ["src/**", "queries/**", "configs/**", ".github/workflows/nuscenes.yml"]
 
 permissions:
   contents: read

@@ -1,0 +1,8 @@
+CPU(s):                                  4
+Model name:                              AMD EPYC 9V74 80-Core Processor
+flax==0.12.8
+jax==0.10.2
+jaxlib==0.10.2
+numpy==2.4.6
+optax==0.2.9
+scikit-learn==1.9.1
