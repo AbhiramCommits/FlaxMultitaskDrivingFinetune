@@ -1,158 +1,75 @@
-"""Deterministic synthetic driving-log generator mimicking nuScenes schema and statistics.
-"""
+"""Synthetic scenes with the same columns as the real ones, for tests and CI."""
 
 import argparse
+
 import numpy as np
 import pandas as pd
 
+from fmdf.data.labels import HZ, MAX_GAP, add_labels
 
-def generate_logs(n_logs: int = 1200, seed: int = 42) -> pd.DataFrame:
-    np.random.seed(seed)
-    cities = ["sf", "phx", "la"]
-    city_weights = [0.4, 0.3, 0.3]
+CITIES = {
+    "boston": {"speed": 7.0, "agents": 8, "turn": 0.10, "rain": 0.3, "night": 0.0},
+    "singapore": {"speed": 5.0, "agents": 5, "turn": 0.15, "rain": 0.1, "night": 0.4},
+}
 
-    city_params = {
-        "sf": {
-            "speed_mean": 10.0,
-            "speed_std": 3.0,
-            "curv_scale": 0.05,
-            "agent_density": 5,
-            "brake_prob": 0.05,
-        },
-        "phx": {
-            "speed_mean": 15.0,
-            "speed_std": 4.0,
-            "curv_scale": 0.01,
-            "agent_density": 3,
-            "brake_prob": 0.03,
-        },
-        "la": {
-            "speed_mean": 12.0,
-            "speed_std": 5.0,
-            "curv_scale": 0.03,
-            "agent_density": 8,
-            "brake_prob": 0.08,
-        },
-    }
 
-    records = []
-    for log_idx in range(n_logs):
-        city = np.random.choice(cities, p=city_weights)
-        params = city_params[city]
-        seq_len = np.random.randint(40, 80)
+def generate_scene(rng: np.random.Generator, city: str, steps: int = 200) -> pd.DataFrame:
+    """A car that follows another one, brakes when it gets close, and may turn."""
+    p = CITIES[city]
+    speed, accel, yaw_rate, heading = p["speed"] + rng.normal(0, 1), 0.0, 0.0, 0.0
+    gap, lead_speed, lead_accel = rng.uniform(8, 50), p["speed"], 0.0
+    turn_at = rng.integers(steps) if rng.random() < 0.5 else -1
+    side = rng.choice([-1, 1])
+    # Emergency stops, often enough that every split has some hard brakes.
+    stop_at = rng.integers(40, steps - 40) if rng.random() < 0.4 else -100
+    rows = []
+    for t in range(steps):
+        lead_accel = 0.95 * lead_accel + rng.normal(0, 0.25)
+        lead_speed = float(np.clip(lead_speed + lead_accel / HZ, 0, 16))
+        wanted = 0.4 * (p["speed"] - speed) + 0.6 * (lead_speed - speed) * (gap < 25)
+        wanted -= 40 / max(gap, 2) ** 2 * speed / 3
+        if stop_at <= t < stop_at + 12:
+            wanted = -5.0
+        accel += (np.clip(wanted, -6, 2) - accel) * 0.3 + rng.normal(0, 0.05)
+        speed = max(0.0, speed + accel / HZ)
+        gap = float(np.clip(gap + (lead_speed - speed) / HZ, 2, 80))
+        yaw_rate += ((side * p["turn"] * 3 if turn_at <= t < turn_at + 35 else 0.0) - yaw_rate) * 0.15
+        heading += yaw_rate / HZ
+        rows.append(
+            {
+                "t": t,
+                "speed": speed,
+                "accel": accel,
+                "yaw_rate": yaw_rate,
+                "curvature": yaw_rate / max(speed, 1.0),
+                "heading": heading,
+                "lead_gap": min(gap, MAX_GAP),
+                "lead_closing": speed - lead_speed if gap < MAX_GAP else 0.0,
+                "n_agents": int(rng.poisson(p["agents"])),
+            }
+        )
+    scene = pd.DataFrame(rows)
+    scene["rain"] = int(rng.random() < p["rain"])
+    scene["night"] = int(rng.random() < p["night"])
+    return add_labels(scene, scene["lead_gap"].to_numpy())
 
-        # Autoregressive kinematic rollout
-        vx = np.clip(np.random.normal(params["speed_mean"], params["speed_std"]), 2.0, 30.0)
-        vy = np.random.normal(0.0, 0.5, size=seq_len)
-        yaw_rate = np.random.normal(0.0, params["curv_scale"], size=seq_len)
-        accel = np.random.normal(0.0, 1.0, size=seq_len)
-        lead_dist = np.random.uniform(15.0, 50.0, size=seq_len)
-        lead_rel_v = np.random.normal(0.0, 2.0, size=seq_len)
 
-        log_id = f"log_{city}_{log_idx:04d}"
-
-        # Simulate rollout
-        for t in range(seq_len):
-            # update vx with autocorrelation
-            if t > 0:
-                vx = np.clip(vx + np.random.normal(0.0, 0.5), 1.0, 35.0)
-                lead_dist[t] = np.clip(
-                    lead_dist[t - 1] + lead_rel_v[t - 1] * 0.1 + np.random.normal(0.0, 0.5),
-                    2.0,
-                    100.0,
-                )
-                lead_rel_v[t] = np.clip(
-                    lead_rel_v[t - 1] + np.random.normal(0.0, 0.5), -15.0, 15.0
-                )
-
-            # Event label derivation
-            # 0: cruise, 1: lane_change, 2: hard_brake, 3: yield
-            yr = abs(yaw_rate[t])
-            acc = accel[t]
-            ld = lead_dist[t]
-
-            if acc < -2.5:
-                event = 2  # hard_brake
-            elif yr > 0.03:
-                event = 1  # lane_change
-            elif ld < 10.0 or lead_rel_v[t] < -3.0:
-                event = 3  # yield
-            else:
-                event = 0  # cruise
-
-            records.append(
-                {
-                    "log_id": log_id,
-                    "city": city,
-                    "t": t,
-                    "ego_vx": float(vx),
-                    "ego_vy": float(vy[t]),
-                    "ego_yaw_rate": float(yaw_rate[t]),
-                    "ego_accel": float(accel[t]),
-                    "lead_dist": float(lead_dist[t]),
-                    "lead_rel_v": float(lead_rel_v[t]),
-                    "n_agents": int(
-                        np.clip(
-                            np.random.poisson(params["agent_density"]), 0, 20
-                        )
-                    ),
-                    "lane_curvature": float(yaw_rate[t] * params["curv_scale"]),
-                    "traffic_light_state": int(np.random.choice([0, 1, 2], p=[0.7, 0.2, 0.1])),
-                    "weather": int(np.random.choice([0, 1, 2], p=[0.8, 0.15, 0.05])),
-                    "time_of_day": int(np.random.choice([0, 1, 2], p=[0.4, 0.4, 0.2])),
-                    "task_event": int(event),
-                }
-            )
-
-    df = pd.DataFrame(records)
-
-    # Compute task_horizon (min lead_dist over next 10 steps, normalized)
-    # Group by log_id and compute rolling min over 10 steps ahead
-    horizons = []
-    for _, group in df.groupby("log_id"):
-        ld_vals = group["lead_dist"].values
-        h_vals = []
-        n = len(ld_vals)
-        for i in range(n):
-            end_idx = min(n, i + 10)
-            min_ld = np.min(ld_vals[i:end_idx])
-            h_vals.append(min_ld)
-        horizons.extend(h_vals)
-
-    df["task_horizon"] = np.array(horizons) / 100.0  # normalize to [0, 1] roughly
-
-    # Compute task_rare: near-collision when horizon TTC < threshold
-    # TTC proxy: lead_dist / max(1e-3, -lead_rel_v) when rel_v < 0, else large.
-    # Alternatively, threshold on lead_dist < 8.0 and accel < -2.0 to hit 1.5%-3%
-    # Adjust positive rate to be strictly between 1.5% and 3.0%
-    n_total = len(df)
-    rare_mask = (df["lead_dist"] < 8.5) & (df["ego_accel"] < -1.8) | (
-        (df["lead_dist"] < 6.0) & (df["lead_rel_v"] < -4.0)
-    )
-    # Ensure exact rate by fine adjustment if needed, but let's check
-    df["task_rare"] = rare_mask.astype(int)
-
-    # Let's verify and report positive rate
-    pos_rate = df["task_rare"].mean()
-    if pos_rate < 0.015 or pos_rate > 0.03:
-        # Force exact tuning
-        n_pos_target = int(n_total * 0.022)
-        # Sort by collision risk score and pick top n_pos_target
-        risk_score = -df["lead_dist"] - df["ego_accel"] - df["lead_rel_v"]
-        threshold_val = np.sort(risk_score)[-n_pos_target]
-        df["task_rare"] = (risk_score >= threshold_val).astype(int)
-
-    print(f"Generated {n_logs} logs, total rows: {n_total}, rare positive rate: {df['task_rare'].mean():.4f}")
-    return df
+def generate(n_scenes: int = 200, scenes_per_log: int = 5, seed: int = 0) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    scenes = []
+    for i in range(n_scenes):
+        city = list(CITIES)[(i // scenes_per_log) % 2]
+        scene = generate_scene(rng, city)
+        scene.insert(0, "scene_id", f"scene-{i:04d}")
+        scene.insert(0, "log_id", f"log-{i // scenes_per_log:03d}")
+        scene.insert(0, "city", city)
+        scenes.append(scene)
+    return pd.concat(scenes, ignore_index=True)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--n-logs", type=int, default=1200)
-    parser.add_argument("--out", type=str, default="data/raw.parquet")
-    parser.add_argument("--seed", type=int, default=42)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scenes", type=int, default=200)
+    parser.add_argument("--out", default="data/raw.parquet")
     args = parser.parse_args()
-
-    df = generate_logs(n_logs=args.n_logs, seed=args.seed)
-    df.to_parquet(args.out)
-    print(f"Saved raw logs to {args.out}")
+    generate(args.scenes).to_parquet(args.out)

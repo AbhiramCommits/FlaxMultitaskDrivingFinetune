@@ -1,25 +1,18 @@
-"""Shared pytest fixtures and test environment setup.
-"""
+"""Two CPU devices for the sharding test, and a small synthetic dataset."""
 
 import os
+
+os.environ.setdefault("XLA_FLAGS", "--xla_force_host_platform_device_count=2")
+
 import pytest
 
+from fmdf.data.generate import generate
+from fmdf.data.sql import build
 
-@pytest.fixture(scope="session", autouse=True)
-def setup_test_env():
-    os.environ["XLA_FLAGS"] = "--xla_force_host_platform_device_count=2"
-    os.makedirs("data", exist_ok=True)
-    os.makedirs("artifacts", exist_ok=True)
 
-    # Generate tiny fixture dataset if not exists
-    if not os.path.exists("data/windows_train.parquet"):
-        from fmdf.data.generate import generate_logs
-        from fmdf.data.sql import build_dataset
-        df = generate_logs(n_logs=50, seed=42)
-        df.to_parquet("data/raw.parquet")
-        build_dataset("data/raw.parquet", "data")
-
-    # Norm stats are computed from the train split when a training Batcher is built
-    if not os.path.exists("artifacts/norm_stats.json"):
-        from fmdf.data.pipeline import Batcher
-        Batcher("data/windows_train.parquet", is_train=True)
+@pytest.fixture(scope="session")
+def windows_path(tmp_path_factory):
+    out = tmp_path_factory.mktemp("data")
+    generate(n_scenes=120, scenes_per_log=2).to_parquet(out / "raw.parquet")
+    build(str(out / "raw.parquet"), str(out / "windows.parquet"))
+    return str(out / "windows.parquet")

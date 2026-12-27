@@ -1,0 +1,80 @@
+[
+ {
+  "city": "boston",
+  "split": "test",
+  "logs": 6,
+  "scenes": 71,
+  "windows": 2096,
+  "hard_brake": 0.0086,
+  "has_lead": 0.46,
+  "steady": 0.818,
+  "turns": 0.079,
+  "slows": 0.05,
+  "speeds_up": 0.052
+ },
+ {
+  "city": "boston",
+  "split": "train",
+  "logs": 21,
+  "scenes": 328,
+  "windows": 9617,
+  "hard_brake": 0.0134,
+  "has_lead": 0.427,
+  "steady": 0.78,
+  "turns": 0.069,
+  "slows": 0.076,
+  "speeds_up": 0.075
+ },
+ {
+  "city": "boston",
+  "split": "val",
+  "logs": 3,
+  "scenes": 68,
+  "windows": 1986,
+  "hard_brake": 0.0,
+  "has_lead": 0.473,
+  "steady": 0.853,
+  "turns": 0.047,
+  "slows": 0.052,
+  "speeds_up": 0.047
+ },
+ {
+  "city": "singapore",
+  "split": "test",
+  "logs": 5,
+  "scenes": 56,
+  "windows": 1623,
+  "hard_brake": 0.0074,
+  "has_lead": 0.221,
+  "steady": 0.713,
+  "turns": 0.124,
+  "slows": 0.081,
+  "speeds_up": 0.081
+ },
+ {
+  "city": "singapore",
+  "split": "train",
+  "logs": 28,
+  "scenes": 268,
+  "windows": 7840,
+  "hard_brake": 0.0097,
+  "has_lead": 0.417,
+  "steady": 0.732,
+  "turns": 0.091,
+  "slows": 0.094,
+  "speeds_up": 0.084
+ },
+ {
+  "city": "singapore",
+  "split": "val",
+  "logs": 5,
+  "scenes": 59,
+  "windows": 1735,
+  "hard_brake": 0.0092,
+  "has_lead": 0.405,
+  "steady": 0.702,
+  "turns": 0.099,
+  "slows": 0.106,
+  "speeds_up": 0.093
+ }
+]

@@ -5,22 +5,19 @@ model:
   d_ff: 512
   dropout: 0.1
   seq_len: 32
-  stride: 8
-  horizon_steps: 10
 
 training:
-  batch_size: 32
-  learning_rate: 3e-4
-  steps: 1500
-  warmup_steps: 150
-  seed: 42
+  batch_size: 64
+  learning_rate: 5.0e-4
   weight_decay: 0.01
+  pretrain_steps: 2000
+  finetune_steps: 500
 
 loss_weights:
   event: 1.0
-  horizon: 1.0
-  rare: 5.0
-  rare_pos_weight: 10.0
+  min_gap: 1.0
+  hard_brake: 1.0
+  brake_pos_weight: 5.0
 
 lora:
   rank: 8

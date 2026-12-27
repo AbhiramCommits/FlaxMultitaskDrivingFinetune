@@ -1,8 +1,9 @@
-"""Flax linen transformer trunk for driving sequence modeling.
-"""
+"""The Flax model: a transformer over the window, and one head per task."""
 
 import flax.linen as nn
 import jax.numpy as jnp
+
+from fmdf.models.heads import MultiTaskHeads
 
 
 class TransformerBlock(nn.Module):
@@ -27,13 +28,15 @@ class TransformerBlock(nn.Module):
 
         # MLP
         norm_x2 = nn.LayerNorm()(x)
-        mlp = nn.Sequential([
-            nn.Dense(self.d_ff),
-            nn.relu,
-            nn.Dropout(self.dropout, deterministic=deterministic),
-            nn.Dense(self.d_model),
-            nn.Dropout(self.dropout, deterministic=deterministic),
-        ])(norm_x2)
+        mlp = nn.Sequential(
+            [
+                nn.Dense(self.d_ff),
+                nn.relu,
+                nn.Dropout(self.dropout, deterministic=deterministic),
+                nn.Dense(self.d_model),
+                nn.Dropout(self.dropout, deterministic=deterministic),
+            ]
+        )(norm_x2)
         x = x + mlp
         return x
 
@@ -45,7 +48,6 @@ class SeqTransformer(nn.Module):
     d_ff: int = 512
     dropout: float = 0.1
     seq_len: int = 32
-    n_features: int = 11
 
     @nn.compact
     def __call__(self, x: jnp.ndarray, deterministic: bool = True) -> jnp.ndarray:
@@ -72,6 +74,21 @@ class SeqTransformer(nn.Module):
             )(h, deterministic=deterministic)
 
         h = nn.LayerNorm(name="final_norm")(h)
-        # Pooled representation: mean pool + final timestep concat or mean pool
-        pooled = jnp.mean(h, axis=1)  # (batch, d_model)
-        return pooled
+        # The average says what the drive is like, the last step what is happening now.
+        return jnp.concatenate([jnp.mean(h, axis=1), h[:, -1]], axis=-1)
+
+
+class DrivingModel(nn.Module):
+    d_model: int = 128
+    n_heads: int = 4
+    n_layers: int = 4
+    d_ff: int = 512
+    dropout: float = 0.1
+    seq_len: int = 32
+
+    @nn.compact
+    def __call__(self, x: jnp.ndarray, deterministic: bool = True) -> dict[str, jnp.ndarray]:
+        trunk = SeqTransformer(
+            self.d_model, self.n_heads, self.n_layers, self.d_ff, self.dropout, self.seq_len, name="trunk"
+        )
+        return MultiTaskHeads(name="heads")(trunk(x, deterministic))

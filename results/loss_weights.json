@@ -1,0 +1,64 @@
+{
+ "validation": [
+  {
+   "brake_pos_weight": 1.0,
+   "hard_brake": 1.0,
+   "event_macro_f1": 0.6041163984322817,
+   "event_accuracy": 0.8360655737704918,
+   "gap_mae_m": 9.35161292552948,
+   "brake_pr_auc": 0.10957985909322453,
+   "brake_roc_auc": 0.8524966261808367
+  },
+  {
+   "brake_pos_weight": 1.0,
+   "hard_brake": 3.0,
+   "event_macro_f1": 0.6096911043173294,
+   "event_accuracy": 0.8376780435366837,
+   "gap_mae_m": 9.467759728431702,
+   "brake_pr_auc": 0.15743307733842926,
+   "brake_roc_auc": 0.7763157894736843
+  },
+  {
+   "brake_pos_weight": 5.0,
+   "hard_brake": 1.0,
+   "event_macro_f1": 0.6043959587991674,
+   "event_accuracy": 0.8347218489653319,
+   "gap_mae_m": 9.61845874786377,
+   "brake_pr_auc": 0.11547070797645653,
+   "brake_roc_auc": 0.7913292847503374
+  },
+  {
+   "brake_pos_weight": 5.0,
+   "hard_brake": 3.0,
+   "event_macro_f1": 0.6050658729169166,
+   "event_accuracy": 0.8371405536146197,
+   "gap_mae_m": 9.711405336856842,
+   "brake_pr_auc": 0.19453070015719695,
+   "brake_roc_auc": 0.7620951417004049
+  },
+  {
+   "brake_pos_weight": 20.0,
+   "hard_brake": 1.0,
+   "event_macro_f1": 0.5918652288609602,
+   "event_accuracy": 0.8328406342381081,
+   "gap_mae_m": 9.672735929489136,
+   "brake_pr_auc": 0.2065133467132104,
+   "brake_roc_auc": 0.7822874493927126
+  },
+  {
+   "brake_pos_weight": 20.0,
+   "hard_brake": 3.0,
+   "event_macro_f1": 0.6063618647329713,
+   "event_accuracy": 0.8411717280300994,
+   "gap_mae_m": 9.677872359752655,
+   "brake_pr_auc": 0.18613649728984666,
+   "brake_roc_auc": 0.7781207827260459
+  }
+ ],
+ "chosen": {
+  "event": 1.0,
+  "min_gap": 1.0,
+  "hard_brake": 3.0,
+  "brake_pos_weight": 5.0
+ }
+}

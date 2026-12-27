@@ -1,37 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "fmdf"
-version = "0.1.0"
-description = "JAX/Flax multi-task fine-tuning and evaluation system for driving-log sequences"
+version = "0.2.0"
+description = "Multi-task Flax transformer on real driving logs, with LoRA and full fine-tuning across cities"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "jax>=0.4.25",
-    "jaxlib>=0.4.25",
+    "jax>=0.4.30",
     "flax>=0.8.2",
     "optax>=0.2.1",
-    "orbax-checkpoint>=0.5.8",
     "numpy>=1.26.4",
     "pandas>=2.2.1",
+    "scipy>=1.11",
     "scikit-learn>=1.4.1",
-    "matplotlib>=3.8.3",
     "duckdb>=0.10.0",
     "pyyaml>=6.0.1",
-    "pyarrow>=15.0.0"
+    "pyarrow>=15.0.0",
 ]
 
 [project.optional-dependencies]
-dev = [
-    "pytest>=8.0.0",
-    "ruff>=0.2.2"
-]
+dev = ["pytest>=8.0.0", "ruff>=0.5"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.ruff]
-line-length = 100
+line-length = 120
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F"]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-python_files = ["test_*.py"]
+[tool.ruff.lint.per-file-ignores]
+"tests/conftest.py" = ["E402"]
